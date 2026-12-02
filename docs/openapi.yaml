@@ -1,0 +1,448 @@
+openapi: 3.1.0
+info:
+  title: Аккаунт и кабинет, API
+  version: 0.1.0-draft
+  description:
+servers:
+  - url: http://localhost:8080
+    description: Локальная разработка
+security:
+  - bearerAuth: []
+tags:
+  - name: Профиль
+  - name: Роли
+  - name: Уведомления
+  - name: Календарь
+  - name: Кабинет
+paths:
+  /api/v1/me:
+    get:
+      tags: [Профиль]
+      summary: Получить профиль текущего пользователя
+      description: Профиль для кабинета и продуктов экосистемы
+      operationId: getCurrentProfile
+      responses:
+        '200':
+          description: Профиль пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Профиль ещё не создан
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/profiles/{userId}:
+    get:
+      tags: [Профиль]
+      summary: Получить профиль пользователя для интеграции между продуктами
+      operationId: getProfileById
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: Профиль пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Недостаточно прав на чтение профиля
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Пользователь не найден
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/me/roles:
+    get:
+      tags: [Роли]
+      summary: Получить роли текущего пользователя
+      operationId: getCurrentRoles
+      responses:
+        '200':
+          description: Роли пользователя
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [userId, roles]
+                properties:
+                  userId:
+                    type: string
+                    format: uuid
+                    description: Предположение - единый UUID экосистемы
+                  roles:
+                    type: array
+                    items:
+                      type: string
+                    example: [USER, STUDENT]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/users/{userId}/roles:
+    put:
+      tags: [Роли]
+      summary: Назначить роли пользователю
+      description: Только для администратора экосистемы
+      operationId: replaceUserRoles
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles]
+              properties:
+                roles:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+      responses:
+        '204':
+          description: Роли обновлены
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Требуется роль администратора
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/notifications:
+    get:
+      tags: [Уведомления]
+      summary: Получить уведомления текущего пользователя
+      operationId: listNotifications
+      parameters:
+        - name: unreadOnly
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Страница уведомлений
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Уведомления]
+      summary: Создать уведомление пользователю
+      description: Вызывается продуктами экосистемы. Авторизацию сервисов и проверку прав отправителя согласовать потом!!!!
+      operationId: createNotification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationCreate'
+      responses:
+        '201':
+          description: Уведомление создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/notifications/{notificationId}/read:
+    patch:
+      tags: [Уведомления]
+      summary: Отметить уведомление прочитанным
+      operationId: markNotificationRead
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Уведомление отмечено прочитанным
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Уведомление не найдено
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/calendar/events:
+    get:
+      tags: [Календарь]
+      summary: Получить события календаря текущего пользователя
+      operationId: listCalendarEvents
+      parameters:
+        - name: from
+          in: query
+          description: Начало периода, ISO-8601
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Конец периода, ISO-8601
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Список событий
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CalendarEvent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Календарь]
+      summary: Передать событие в общий календарь
+      description: Вызывается продуктами для публикации мероприятия, дедлайна или встречи. Правила идемпотентности и авторизации согласовать!!!
+      operationId: createCalendarEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalendarEventCreate'
+      responses:
+        '201':
+          description: Событие добавлено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/dashboard:
+    get:
+      tags: [Кабинет]
+      summary: Получить сводку кабинета
+      description: Агрегирует данные пользователя из трёх продуктов. Внешние API и поведение при недоступности источников согласовать!!
+      operationId: getDashboard
+      responses:
+        '200':
+          description: Сводка кабинета
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: Предположение - UUID пользователя экосистемы. Нужно согласовать с общим системным аналитиком!
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Unauthorized:
+      description: Отсутствует или недействителен токен доступа
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    BadRequest:
+      description: Ошибка валидации запроса
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    UserProfile:
+      type: object
+      required: [userId, email, roles]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: Предположение — стабильный ID экосистемы; не равен автоматически OIDC sub.
+        email:
+          type: string
+          format: email
+        firstName:
+          type: string
+        lastName:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+    NotificationCreate:
+      type: object
+      required: [userId, title, message, source]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        source:
+          type: string
+          description: Код продукта-отправителя, например events или practice.
+        type:
+          type: string
+          enum: [INFO, SUCCESS, WARNING, ACTION_REQUIRED]
+          default: INFO
+        actionUrl:
+          type: string
+          format: uri-reference
+    Notification:
+      allOf:
+        - $ref: '#/components/schemas/NotificationCreate'
+        - type: object
+          required: [id, createdAt, read]
+          properties:
+            id:
+              type: string
+              format: uuid
+            createdAt:
+              type: string
+              format: date-time
+            read:
+              type: boolean
+    NotificationPage:
+      type: object
+      required: [content, page, size, totalElements]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        page:
+          type: integer
+        size:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+    CalendarEventCreate:
+      type: object
+      required: [source, sourceEventId, title, startsAt]
+      properties:
+        source:
+          type: string
+          description: Код продукта-источника.
+        sourceEventId:
+          type: string
+          description: Идентификатор события в исходном продукте.
+        userId:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        url:
+          type: string
+          format: uri
+    CalendarEvent:
+      allOf:
+        - $ref: '#/components/schemas/CalendarEventCreate'
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+    DashboardSummary:
+      type: object
+      required: [notificationsUnread, upcomingEvents]
+      properties:
+        notificationsUnread:
+          type: integer
+          minimum: 0
+        upcomingEvents:
+          type: array
+          items:
+            $ref: '#/components/schemas/CalendarEvent'
+        products:
+          type: object
+          description: Блоки сводки от подключённых продуктов
+          additionalProperties: true
+    Problem:
+      type: object
+      description: Черновой формат ошибки на основе RFC 9457; подтвердить общий формат с аналитиком
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
