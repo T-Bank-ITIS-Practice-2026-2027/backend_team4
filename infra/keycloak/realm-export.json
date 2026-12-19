@@ -6,8 +6,14 @@
   "displayName": "Т-Образование (локальный стенд)",
   "roles": {
     "realm": [
-      { "name": "USER", "description": "Обычный пользователь экосистемы" },
-      { "name": "ECOSYSTEM_ADMIN", "description": "Администратор экосистемы" }
+      {
+        "name": "EXTERNAL_USER",
+        "description": "Внешний пользователь"
+      },
+      {
+        "name": "EMPLOYEE",
+        "description": "Сотрудник"
+      }
     ]
   },
 
