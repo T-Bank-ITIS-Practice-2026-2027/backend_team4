@@ -1,45 +1,116 @@
 openapi: 3.1.0
 info:
-  title: Аккаунт и кабинет, API
-  version: 0.1.0-draft
-  description:
+  title: Единый аккаунт и кабинет (К4)
+  version: 0.2.0-draft
+  description: |
+    Контракт сервиса «Единый аккаунт и кабинет» (команда 4).
+    Управляет профилем пользователя и глобальными ролями (внешний пользователь / сотрудник).
+    Продуктовые роли (например, организатор мероприятий) определяются, хранятся и проверяются
+    соответствующими продуктами.
+
 servers:
   - url: http://localhost:8080
-    description: Локальная разработка
+    description: Локальный запуск (по умолчанию в docker-compose / application.yml)
+  - url: http://localhost:8084
+    description: Локальный порт в общей экосистеме
+
 security:
   - bearerAuth: []
+
 tags:
-  - name: Профиль
-  - name: Роли
-  - name: Уведомления
-  - name: Календарь
-  - name: Кабинет
+  - name: Profiles
+    description: Профили пользователей и поиск
+  - name: Roles
+    description: Глобальные роли аккаунта
+  - name: Notifications
+    description: Уведомления пользователя
+  - name: Calendar
+    description: Общий календарь событий
+  - name: Dashboard
+    description: Сводка личного кабинета
+
 paths:
   /api/v1/me:
     get:
-      tags: [Профиль]
+      tags: [Profiles]
       summary: Получить профиль текущего пользователя
-      description: Профиль для кабинета и продуктов экосистемы
-      operationId: getCurrentProfile
+      operationId: getMyProfile
       responses:
         '200':
-          description: Профиль пользователя
+          description: Профиль текущего пользователя
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserProfile'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '404':
-          description: Профиль ещё не создан
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/me/roles:
+    get:
+      tags: [Roles]
+      summary: Получить глобальные роли текущего пользователя
+      operationId: getMyRoles
+      responses:
+        '200':
+          description: Список глобальных ролей пользователя
           content:
-            application/problem+json:
+            application/json:
               schema:
-                $ref: '#/components/schemas/Problem'
+                type: array
+                items:
+                  $ref: '#/components/schemas/GlobalRole'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/users/{userId}/roles:
+    put:
+      tags: [Roles]
+      summary: Обновить глобальные роли пользователя
+      description: Назначает только глобальные роли аккаунта. Продуктовые роли на стороне К4 не хранятся.
+      operationId: updateUserRoles
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles]
+              properties:
+                roles:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/GlobalRole'
+      responses:
+        '200':
+          description: Обновлённый список глобальных ролей
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GlobalRole'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /api/v1/profiles/{userId}:
     get:
-      tags: [Профиль]
-      summary: Получить профиль пользователя для интеграции между продуктами
+      tags: [Profiles]
+      summary: Получить профиль пользователя по ID
+      description: Используется для автоподстановки данных и проверки глобальных ролей.
       operationId: getProfileById
       parameters:
         - $ref: '#/components/parameters/UserId'
@@ -53,114 +124,129 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Недостаточно прав на чтение профиля
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
+          $ref: '#/components/responses/Forbidden'
         '404':
-          description: Пользователь не найден
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-  /api/v1/me/roles:
-    get:
-      tags: [Роли]
-      summary: Получить роли текущего пользователя
-      operationId: getCurrentRoles
-      responses:
-        '200':
-          description: Роли пользователя
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [userId, roles]
-                properties:
-                  userId:
-                    type: string
-                    format: uuid
-                    description: Предположение - единый UUID экосистемы
-                  roles:
-                    type: array
-                    items:
-                      type: string
-                    example: [USER, STUDENT]
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-  /api/v1/users/{userId}/roles:
-    put:
-      tags: [Роли]
-      summary: Назначить роли пользователю
-      description: Только для администратора экосистемы
-      operationId: replaceUserRoles
-      parameters:
-        - $ref: '#/components/parameters/UserId'
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/profiles/batch:
+    post:
+      tags: [Profiles]
+      summary: Получить профили списком
+      description: Не найденные идентификаторы возвращаются в `notFound`, это не ошибка.
+      operationId: getProfilesBatch
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [roles]
+              required: [userIds]
               properties:
-                roles:
+                userIds:
                   type: array
                   minItems: 1
+                  maxItems: 200
                   items:
                     type: string
+                    format: uuid
       responses:
-        '204':
-          description: Роли обновлены
+        '200':
+          description: Профили и список не найденных ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profiles, notFound]
+                properties:
+                  profiles:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UserProfile'
+                  notFound:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Требуется роль администратора
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-  /api/v1/notifications:
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/profiles/search:
     get:
-      tags: [Уведомления]
-      summary: Получить уведомления текущего пользователя
-      operationId: listNotifications
+      tags: [Profiles]
+      summary: Поиск пользователей по ФИО или email
+      description: |
+        Регистронезависимый поиск по подстроке (`q`, 3–100 символов) по полям `firstName`, `lastName` и `email`.
+        Возвращает базовый профиль пользователя и глобальные роли.
+        Фильтрация по продуктовым ролям не выполняется — они остаются на стороне соответствующих продуктов.
+      operationId: searchProfiles
       parameters:
-        - name: unreadOnly
+        - name: q
           in: query
+          required: true
           schema:
-            type: boolean
-            default: false
-        - name: page
+            type: string
+            minLength: 3
+            maxLength: 100
+        - name: role
           in: query
+          required: false
+          description: Опциональный фильтр по глобальной роли аккаунта (продуктовые роли не поддерживаются)
           schema:
-            type: integer
-            minimum: 0
-            default: 0
-        - name: size
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
+            $ref: '#/components/schemas/GlobalRole'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
       responses:
         '200':
-          description: Страница уведомлений
+          description: Страница профилей
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfilePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/notifications:
+    get:
+      tags: [Notifications]
+      summary: Получить список уведомлений текущего пользователя
+      operationId: listNotifications
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Список уведомлений
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotificationPage'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
     post:
-      tags: [Уведомления]
-      summary: Создать уведомление пользователю
-      description: Вызывается продуктами экосистемы. Авторизацию сервисов и проверку прав отправителя согласовать потом!!!!
+      tags: [Notifications]
+      summary: Отправить уведомление пользователю
+      description: |
+        Вызывается продуктами при приглашении, подтверждении регистрации,
+        переносе/отмене мероприятия или снятии участника.
       operationId: createNotification
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -178,10 +264,15 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /api/v1/notifications/{notificationId}/read:
     patch:
-      tags: [Уведомления]
-      summary: Отметить уведомление прочитанным
+      tags: [Notifications]
+      summary: Отметить уведомление как прочитанное
       operationId: markNotificationRead
       parameters:
         - name: notificationId
@@ -191,37 +282,40 @@ paths:
             type: string
             format: uuid
       responses:
-        '204':
-          description: Уведомление отмечено прочитанным
+        '200':
+          description: Уведомление отмечено как прочитанное
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
-          description: Уведомление не найдено
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /api/v1/calendar/events:
     get:
-      tags: [Календарь]
+      tags: [Calendar]
       summary: Получить события календаря текущего пользователя
       operationId: listCalendarEvents
       parameters:
         - name: from
           in: query
-          description: Начало периода, ISO-8601
           schema:
             type: string
             format: date-time
         - name: to
           in: query
-          description: Конец периода, ISO-8601
           schema:
             type: string
             format: date-time
       responses:
         '200':
-          description: Список событий
+          description: Список событий календаря
           content:
             application/json:
               schema:
@@ -230,11 +324,17 @@ paths:
                   $ref: '#/components/schemas/CalendarEvent'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
     post:
-      tags: [Календарь]
-      summary: Передать событие в общий календарь
-      description: Вызывается продуктами для публикации мероприятия, дедлайна или встречи. Правила идемпотентности и авторизации согласовать!!!
+      tags: [Calendar]
+      summary: Создать событие в общем календаре
+      description: |
+        Идемпотентно по паре `(source, sourceEventId)`.
+        Ожидаемая задержка отображения <= 60 секунд.
       operationId: createCalendarEvent
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -243,7 +343,13 @@ paths:
               $ref: '#/components/schemas/CalendarEventCreate'
       responses:
         '201':
-          description: Событие добавлено
+          description: Событие создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEvent'
+        '200':
+          description: Событие с такой парой `(source, sourceEventId)` уже существует
           content:
             application/json:
               schema:
@@ -252,12 +358,71 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/calendar/events/by-source/{source}/{sourceEventId}:
+    put:
+      tags: [Calendar]
+      summary: Обновить событие календаря или пометить отменённым организатором
+      description: |
+        Используется для переноса события (меняются `startsAt` / `endsAt`, `status` остаётся `ACTIVE`),
+        а также для отмены события организатором или снятия участника
+        (передаётся `status: CANCELLED`, чтобы запись осталась в календаре со статусом отмены).
+        Ответ `404`, если записи нет (сервис-источник может создать её через `POST`).
+      operationId: updateCalendarEventBySource
+      parameters:
+        - $ref: '#/components/parameters/CalendarSource'
+        - $ref: '#/components/parameters/CalendarSourceEventId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalendarEventCreate'
+      responses:
+        '200':
+          description: Событие обновлено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [Calendar]
+      summary: Удалить событие календаря при самостоятельной отмене регистрации пользователем
+      description: |
+        Физически удаляет событие из календаря. Идемпотентно (повторное удаление возвращает `204`).
+      operationId: deleteCalendarEventBySource
+      parameters:
+        - $ref: '#/components/parameters/CalendarSource'
+        - $ref: '#/components/parameters/CalendarSourceEventId'
+      responses:
+        '204':
+          description: Событие удалено
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /api/v1/dashboard:
     get:
-      tags: [Кабинет]
-      summary: Получить сводку кабинета
-      description: Агрегирует данные пользователя из трёх продуктов. Внешние API и поведение при недоступности источников согласовать!!
-      operationId: getDashboard
+      tags: [Dashboard]
+      summary: Получить сводку личного кабинета
+      operationId: getDashboardSummary
       responses:
         '200':
           description: Сводка кабинета
@@ -267,35 +432,127 @@ paths:
                 $ref: '#/components/schemas/DashboardSummary'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: Токен пользователя либо сервисный токен (client credentials).
+
   parameters:
     UserId:
       name: userId
       in: path
       required: true
-      description: Предположение - UUID пользователя экосистемы. Нужно согласовать с общим системным аналитиком!
       schema:
         type: string
         format: uuid
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        format: uuid
+    CalendarSource:
+      name: source
+      in: path
+      required: true
+      schema:
+        type: string
+        example: events
+    CalendarSourceEventId:
+      name: sourceEventId
+      in: path
+      required: true
+      description: Например, `{eventId}:{userId}` для событий из К1
+      schema:
+        type: string
+
   responses:
-    Unauthorized:
-      description: Отсутствует или недействителен токен доступа
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
     BadRequest:
-      description: Ошибка валидации запроса
+      description: Ошибка валидации
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Нет или недействителен токен
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Недостаточно прав или попытка доступа к чужим данным
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Не найдено
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: Сервис временно недоступен
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
   schemas:
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+
+    GlobalRole:
+      type: string
+      description: Глобальная роль пользователя в экосистеме (по ответам заказчика)
+      enum: [EXTERNAL_USER, EMPLOYEE]
+
     UserProfile:
       type: object
       required: [userId, email, roles]
@@ -303,7 +560,6 @@ components:
         userId:
           type: string
           format: uuid
-          description: Предположение — стабильный ID экосистемы; не равен автоматически OIDC sub.
         email:
           type: string
           format: email
@@ -313,8 +569,26 @@ components:
           type: string
         roles:
           type: array
+          description: Глобальные роли аккаунта
           items:
-            type: string
+            $ref: '#/components/schemas/GlobalRole'
+
+    UserProfilePage:
+      type: object
+      required: [content, page, size, totalElements]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserProfile'
+        page:
+          type: integer
+        size:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+
     NotificationCreate:
       type: object
       required: [userId, title, message, source]
@@ -332,14 +606,15 @@ components:
           maxLength: 2000
         source:
           type: string
-          description: Код продукта-отправителя, например events или practice.
+          example: events
         type:
           type: string
           enum: [INFO, SUCCESS, WARNING, ACTION_REQUIRED]
           default: INFO
         actionUrl:
-          type: string
+          type: [string, 'null']
           format: uri-reference
+
     Notification:
       allOf:
         - $ref: '#/components/schemas/NotificationCreate'
@@ -354,6 +629,7 @@ components:
               format: date-time
             read:
               type: boolean
+
     NotificationPage:
       type: object
       required: [content, page, size, totalElements]
@@ -369,16 +645,15 @@ components:
         totalElements:
           type: integer
           format: int64
+
     CalendarEventCreate:
       type: object
       required: [source, sourceEventId, title, startsAt]
       properties:
         source:
           type: string
-          description: Код продукта-источника.
         sourceEventId:
           type: string
-          description: Идентификатор события в исходном продукте.
         userId:
           type: string
           format: uuid
@@ -394,9 +669,14 @@ components:
         endsAt:
           type: string
           format: date-time
+        status:
+          type: string
+          enum: [ACTIVE, CANCELLED]
+          default: ACTIVE
         url:
           type: string
-          format: uri
+          format: uri-reference
+
     CalendarEvent:
       allOf:
         - $ref: '#/components/schemas/CalendarEventCreate'
@@ -406,43 +686,13 @@ components:
             id:
               type: string
               format: uuid
+
     DashboardSummary:
       type: object
-      required: [notificationsUnread, upcomingEvents]
       properties:
-        notificationsUnread:
+        unreadNotificationsCount:
           type: integer
           minimum: 0
-        upcomingEvents:
-          type: array
-          items:
-            $ref: '#/components/schemas/CalendarEvent'
         products:
           type: object
-          description: Блоки сводки от подключённых продуктов
           additionalProperties: true
-    Problem:
-      type: object
-      description: Черновой формат ошибки на основе RFC 9457; подтвердить общий формат с аналитиком
-      properties:
-        type:
-          type: string
-          format: uri-reference
-        title:
-          type: string
-        status:
-          type: integer
-        detail:
-          type: string
-        instance:
-          type: string
-          format: uri-reference
-        errors:
-          type: array
-          items:
-            type: object
-            properties:
-              field:
-                type: string
-              message:
-                type: string
